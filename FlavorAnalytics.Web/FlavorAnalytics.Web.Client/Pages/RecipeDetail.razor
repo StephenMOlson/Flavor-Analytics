@@ -1,0 +1,275 @@
+﻿@page "/recipe/{Id:int}"
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject IRecipeService RecipeService
+@inject NavigationManager Nav
+@using FlavorAnalytics.Domain.Entities
+@using FlavorAnalytics.Web.Client.Services
+
+<PageTitle>@(Recipe?.Name ?? "Recipe") — Flavor Analytics</PageTitle>
+
+@if (IsLoading)
+{
+    <div class="page-container page-content">
+        <div class="recipe-detail-layout">
+            <div class="recipe-detail-left">
+                <div class="skeleton" style="height: 380px; border-radius: var(--radius-lg);"></div>
+                <div class="skeleton" style="height: 300px; border-radius: var(--radius-lg); margin-top: var(--space-5);"></div>
+            </div>
+            <div class="recipe-detail-right">
+                <div class="skeleton" style="height: 60px; width: 80%; border-radius: var(--radius-md);"></div>
+                <div class="skeleton" style="height: 20px; width: 60%; border-radius: var(--radius-md); margin-top: var(--space-4);"></div>
+                <div class="skeleton" style="height: 80px; border-radius: var(--radius-md); margin-top: var(--space-6);"></div>
+                <div class="skeleton" style="height: 400px; border-radius: var(--radius-md); margin-top: var(--space-6);"></div>
+            </div>
+        </div>
+    </div>
+}
+else if (Recipe is null)
+{
+    <div class="page-container page-content">
+        <div class="empty-state">
+            <p class="empty-state-text">Recipe not found.</p>
+            <a href="/library" class="btn btn-secondary" style="margin-top: var(--space-4);">
+                Back to Library
+            </a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="page-container page-content">
+        <div class="recipe-detail-layout">
+
+            <!-- Left Column -->
+            <div class="recipe-detail-left">
+
+                <!-- Image -->
+                <div class="recipe-detail-image">
+                    @if (!string.IsNullOrWhiteSpace(Recipe.ImageUrl))
+                    {
+                        <img src="@Recipe.ImageUrl"
+                             alt="@Recipe.Name"
+                             class="recipe-detail-img" />
+                    }
+                    else
+                    {
+                        <div class="recipe-detail-image-placeholder">
+                            <svg viewBox="0 0 48 48" fill="none" width="40" height="40"
+                                 style="color: var(--color-border-strong);">
+                                <rect x="6" y="10" width="36" height="28" rx="4"
+                                      stroke="currentColor" stroke-width="1.5" />
+                                <circle cx="18" cy="20" r="4" stroke="currentColor" stroke-width="1.5" />
+                                <path d="M6 32l10-8 8 6 6-5 12 9"
+                                      stroke="currentColor" stroke-width="1.5"
+                                      stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                        </div>
+                    }
+                </div>
+
+                <!-- Ingredients -->
+                <div class="recipe-section-card card">
+                    <div class="ingredients-header">
+                        <h2 class="recipe-section-title">Ingredients</h2>
+                        <div class="scale-selector">
+                            @foreach (var option in ScaleOptions)
+                            {
+                                <button class="scale-btn @(CurrentScale == option ? "active" : "")"
+                                        @onclick="() => SetScale(option)">
+                                    @option<span style="font-size: 9px;">x</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    @if (IsScaling)
+                    {
+                        <div class="scaling-loading">
+                            <div class="skeleton" style="height: 14px; width: 100%;"></div>
+                            <div class="skeleton" style="height: 14px; width: 85%;"></div>
+                            <div class="skeleton" style="height: 14px; width: 90%;"></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <ul class="ingredients-list">
+                            @foreach (var ingredient in DisplayRecipe!.Ingredients
+                                                            .OrderBy(i => i.Id))
+                            {
+                                <li class="ingredient-row">
+                                    <span class="ingredient-qty">
+                                        @FormatQuantity(ingredient.Quantity)
+                                        @ingredient.Unit?.Abbreviation
+                                    </span>
+                                    <span class="ingredient-name">@ingredient.Name</span>
+                                    @if (!string.IsNullOrWhiteSpace(ingredient.Notes))
+                                    {
+                                        <span class="ingredient-notes">@ingredient.Notes</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+
+                <!-- Chef's Note -->
+                @if (!string.IsNullOrWhiteSpace(Recipe.Notes))
+                {
+                    <div class="chefs-note card">
+                        <div class="chefs-note-header">
+                            <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                                <path d="M8 2C5.8 2 4 3.8 4 6c0 1.5.8 2.8 2 3.5V11h4V9.5C11.2 8.8 12 7.5 12 6c0-2.2-1.8-4-4-4z"
+                                      stroke="currentColor" stroke-width="1.2" />
+                                <path d="M6 13h4M6.5 15h3" stroke="currentColor"
+                                      stroke-width="1.2" stroke-linecap="round" />
+                            </svg>
+                            <span class="label">Chef's Note</span>
+                        </div>
+                        <p class="chefs-note-text">"@Recipe.Notes"</p>
+                    </div>
+                }
+
+            </div>
+
+            <!-- Right Column -->
+            <div class="recipe-detail-right">
+
+                <!-- Title & Description -->
+                <div class="recipe-detail-header">
+                    <div class="recipe-detail-breadcrumb">
+                        <a href="/library" class="breadcrumb-link">Library</a>
+                        <span class="breadcrumb-sep">›</span>
+                        <span class="breadcrumb-current">@Recipe.Name</span>
+                    </div>
+                    <h1 class="recipe-detail-title">@Recipe.Name</h1>
+                    @if (!string.IsNullOrWhiteSpace(Recipe.Description))
+                    {
+                        <p class="recipe-detail-desc">@Recipe.Description</p>
+                    }
+                </div>
+
+                <!-- Time & Servings Stats -->
+                <div class="recipe-stats-row">
+                    <div class="recipe-stat">
+                        <span class="label">Prep Time</span>
+                        <span class="recipe-stat-value">@Recipe.PrepTimeMinutes min</span>
+                    </div>
+                    <div class="recipe-stat-divider"></div>
+                    <div class="recipe-stat">
+                        <span class="label">Cook Time</span>
+                        <span class="recipe-stat-value">@Recipe.CookTimeMinutes min</span>
+                    </div>
+                    <div class="recipe-stat-divider"></div>
+                    <div class="recipe-stat">
+                        <span class="label">Servings</span>
+                        <span class="recipe-stat-value">
+                            @Recipe.Servings
+                            @if (!string.IsNullOrWhiteSpace(Recipe.ServingSize))
+                            {
+                                <span class="recipe-stat-sub">(@Recipe.ServingSize)</span>
+                            }
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Category Tags -->
+                @if (Recipe.Categories.Count > 0)
+                {
+                    <div class="recipe-detail-tags">
+                        @foreach (var category in Recipe.Categories)
+                        {
+                            <span class="tag tag-gold">@category.Name</span>
+                        }
+                    </div>
+                }
+
+                <!-- Instructions -->
+                <div class="recipe-instructions">
+                    <h2 class="recipe-section-title">Instructions</h2>
+                    <ol class="instructions-list">
+                        @foreach (var instruction in Recipe.Instructions
+                                                    .OrderBy(i => i.StepNumber))
+                        {
+                            <li class="instruction-step">
+                                <div class="step-number">
+                                    @instruction.StepNumber.ToString("D2")
+                                </div>
+                                <div class="step-content">
+                                    <p class="step-description">@instruction.Description</p>
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="recipe-detail-actions">
+                    <a href="/recipe/@Recipe.Id/edit" class="btn btn-primary">
+                        Edit Recipe
+                    </a>
+                    <a href="/library" class="btn btn-secondary">
+                        Back to Library
+                    </a>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Recipe? Recipe;
+    private Recipe? DisplayRecipe;
+    private bool IsLoading = true;
+    private bool IsScaling = false;
+    private decimal CurrentScale = 1m;
+
+    private static readonly decimal[] ScaleOptions = [0.5m, 1m, 2m, 3m];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Recipe = await RecipeService.GetByIdAsync(Id);
+        DisplayRecipe = Recipe;
+        IsLoading = false;
+    }
+
+    private async Task SetScale(decimal factor)
+    {
+        if (factor == CurrentScale) return;
+
+        CurrentScale = factor;
+
+        if (factor == 1m)
+        {
+            // Use cached base recipe — no API call
+            DisplayRecipe = Recipe;
+            return;
+        }
+
+        IsScaling = true;
+        DisplayRecipe = await RecipeService.GetScaledAsync(Id, factor);
+        IsScaling = false;
+    }
+
+    private static string FormatQuantity(decimal qty)
+    {
+        // Show clean integers where possible, otherwise 1 decimal place
+        if (qty == Math.Floor(qty))
+            return ((int)qty).ToString();
+
+        // Common fractions — display as readable text
+        return qty switch
+        {
+            0.25m => "¼",
+            0.5m => "½",
+            0.75m => "¾",
+            1.25m => "1¼",
+            1.5m => "1½",
+            1.75m => "1¾",
+            2.5m => "2½",
+            _ => qty.ToString("0.#")
+        };
+    }
+}

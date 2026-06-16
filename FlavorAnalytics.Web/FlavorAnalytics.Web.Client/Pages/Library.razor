@@ -1,0 +1,330 @@
+﻿@page "/library"
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject IRecipeService RecipeService
+@inject ICategoryService CategoryService
+@inject NavigationManager Nav
+@using FlavorAnalytics.Application.DTOs
+@using FlavorAnalytics.Domain.Entities
+@using FlavorAnalytics.Web.Client.Services
+
+<PageTitle>Recipe Library — Flavor Analytics</PageTitle>
+
+<div class="page-container page-content">
+
+    <!-- Page Header -->
+    <div class="library-header">
+        <div class="library-header-left">
+            <h1 class="library-title">Recipe Library</h1>
+            <p class="library-subtitle">
+                <span class="label">Curated Private Collection</span>
+                @if (!IsLoading)
+                {
+                    <span class="label" style="color: var(--color-text-muted)">
+                        &nbsp;•&nbsp;@FilteredRecipes.Count Total Recipes
+                    </span>
+                }
+            </p>
+        </div>
+        <div class="library-filters">
+            <div class="filter-dropdown" @ref="categoryDropdownRef">
+                <button class="btn btn-secondary filter-btn" @onclick="ToggleCategoryDropdown">
+                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                        <path d="M2 4h12M4 8h8M6 12h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                    @(SelectedCategory ?? "Category")
+                    <svg viewBox="0 0 16 16" fill="none" width="12" height="12">
+                        <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </button>
+                @if (ShowCategoryDropdown)
+                {
+                    <div class="dropdown-menu">
+                        <button class="dropdown-item @(SelectedCategory == null ? "active" : "")"
+                                @onclick="() => SelectCategory(null)">
+                            All Categories
+                        </button>
+                        @foreach (var category in Categories)
+                        {
+                            <button class="dropdown-item @(SelectedCategory == category.Name ? "active" : "")"
+                                    @onclick="() => SelectCategory(category.Name)">
+                                @category.Name
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Cook Time placeholder — functionality coming later -->
+            <button class="btn btn-secondary filter-btn" disabled title="Coming soon">
+                <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                    <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M8 5v3.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                Cook Time
+                <svg viewBox="0 0 16 16" fill="none" width="12" height="12">
+                    <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </button>
+
+            <button class="btn btn-secondary filter-btn" disabled title="Coming soon">
+                <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                    <path d="M2 4h12M2 8h8M2 12h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                Advanced Filters
+                <svg viewBox="0 0 16 16" fill="none" width="12" height="12">
+                    <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Search (pre-populated from dashboard if navigated with ?search=) -->
+    @if (!string.IsNullOrWhiteSpace(SearchQuery) || _allRecipes.Count > 6)
+    {
+        <div class="library-search">
+            <svg class="search-icon" viewBox="0 0 20 20" fill="none">
+                <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5" />
+                <path d="M13 13l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+            <input type="text"
+                   class="form-input library-search-input"
+                   placeholder="Search recipes..."
+                   value="@SearchQuery"
+                   @oninput="OnSearchInput" />
+            @if (!string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                <button class="search-clear-btn" @onclick="ClearSearch">
+                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                        <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                </button>
+            }
+        </div>
+    }
+
+    <!-- Active filter chips -->
+    @if (SelectedCategory != null || !string.IsNullOrWhiteSpace(SearchQuery))
+    {
+        <div class="filter-chips">
+            @if (!string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                <span class="filter-chip">
+                    "@SearchQuery"
+                    <button @onclick="ClearSearch" class="chip-remove">×</button>
+                </span>
+            }
+            @if (SelectedCategory != null)
+            {
+                <span class="filter-chip">
+                    @SelectedCategory
+                    <button @onclick="() => SelectCategory(null)" class="chip-remove">×</button>
+                </span>
+            }
+            <button class="btn btn-ghost" style="font-size: var(--font-size-sm);"
+                    @onclick="ClearAllFilters">
+                Clear all
+            </button>
+        </div>
+    }
+
+    <!-- Recipe Grid -->
+    @if (IsLoading)
+    {
+        <div class="recipe-grid">
+            @for (int i = 0; i < 6; i++)
+            {
+                <div class="card recipe-grid-card skeleton-card">
+                    <div class="skeleton" style="height: 200px;"></div>
+                    <div style="padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3);">
+                        <div class="skeleton" style="height: 14px; width: 60%;"></div>
+                        <div class="skeleton" style="height: 20px; width: 85%;"></div>
+                        <div class="skeleton" style="height: 14px; width: 100%;"></div>
+                        <div class="skeleton" style="height: 14px; width: 70%;"></div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else if (FilteredRecipes.Count == 0)
+    {
+        <div class="empty-state">
+            @if (_allRecipes.Count == 0)
+            {
+                <p class="empty-state-text">
+                    Your library is empty.
+                    <a href="/create" class="empty-link">Add your first recipe.</a>
+                </p>
+            }
+            else
+            {
+                <p class="empty-state-text">No recipes match your filters.</p>
+                <button class="btn btn-secondary" style="margin-top: var(--space-4);"
+                        @onclick="ClearAllFilters">
+                    Clear filters
+                </button>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="recipe-grid">
+            @foreach (var recipe in VisibleRecipes)
+            {
+                <div class="card recipe-grid-card" @onclick="() => GoToRecipe(recipe.Id)">
+                    <div class="recipe-card-image-wrapper">
+                        @if (!string.IsNullOrWhiteSpace(recipe.ImageUrl))
+                        {
+                            <img src="@recipe.ImageUrl" alt="@recipe.Name" class="recipe-card-img" />
+                        }
+                        else
+                        {
+                            <div class="recipe-card-image-placeholder"></div>
+                        }
+                        <div class="recipe-card-tags">
+                            @foreach (var cat in recipe.CategoryNames.Take(2))
+                            {
+                                <span class="tag tag-gold">@cat</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="recipe-grid-body">
+                        <h3 class="recipe-grid-title">@recipe.Name</h3>
+                        @if (!string.IsNullOrWhiteSpace(recipe.Description))
+                        {
+                            <p class="recipe-grid-desc">@recipe.Description</p>
+                        }
+                        <div class="recipe-grid-meta">
+                            <div class="meta-item">
+                                <span class="label">Total Time</span>
+                                <span class="meta-value">@recipe.TotalTime min</span>
+                            </div>
+                            <div class="meta-item">
+                                <span class="label">Servings</span>
+                                <span class="meta-value">@recipe.Servings</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Show More -->
+        @if (FilteredRecipes.Count > VisibleCount)
+        {
+            <div class="show-more-row">
+                <button class="btn btn-secondary show-more-btn" @onclick="ShowMore">
+                    Show More
+                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                        <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span class="show-more-count">
+                        @(Math.Min(PageSize, FilteredRecipes.Count - VisibleCount)) more
+                    </span>
+                </button>
+            </div>
+        }
+    }
+
+</div>
+
+<!-- Floating create button -->
+<a href="/create" class="fab" title="New Recipe">
+    <svg viewBox="0 0 16 16" fill="none" width="20" height="20">
+        <path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    </svg>
+</a>
+
+@code {
+    [SupplyParameterFromQuery(Name = "search")]
+    public string? SearchQueryParam { get; set; }
+
+    private List<RecipeSummaryDto> _allRecipes = [];
+    private List<Category> Categories = [];
+    private string? SelectedCategory;
+    private string SearchQuery = string.Empty;
+    private bool IsLoading = true;
+    private bool ShowCategoryDropdown = false;
+    private ElementReference categoryDropdownRef;
+
+    private const int PageSize = 9;
+    private int VisibleCount = PageSize;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Pre-populate search from query string if navigated from dashboard
+        if (!string.IsNullOrWhiteSpace(SearchQueryParam))
+            SearchQuery = SearchQueryParam;
+
+        var recipesTask = RecipeService.GetSummariesAsync();
+        var categoriesTask = CategoryService.GetAllAsync();
+
+        await Task.WhenAll(recipesTask, categoriesTask);
+
+        _allRecipes = await recipesTask;
+        Categories = await categoriesTask;
+        IsLoading = false;
+    }
+
+    private List<RecipeSummaryDto> FilteredRecipes
+    {
+        get
+        {
+            var results = _allRecipes.AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(SearchQuery))
+                results = results.Where(r =>
+                    r.Name.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase) ||
+                    (r.Description?.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    r.CategoryNames.Any(c => c.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)));
+
+            if (SelectedCategory != null)
+                results = results.Where(r =>
+                    r.CategoryNames.Contains(SelectedCategory, StringComparer.OrdinalIgnoreCase));
+
+            return results
+                .OrderByDescending(r => r.DateCreated)
+                .ToList();
+        }
+    }
+
+    private List<RecipeSummaryDto> VisibleRecipes =>
+        FilteredRecipes.Take(VisibleCount).ToList();
+
+    private void ShowMore()
+    {
+        VisibleCount += PageSize;
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        SearchQuery = e.Value?.ToString() ?? string.Empty;
+        VisibleCount = PageSize; // Reset pagination on new search
+    }
+
+    private void ClearSearch()
+    {
+        SearchQuery = string.Empty;
+        VisibleCount = PageSize;
+    }
+
+    private void SelectCategory(string? category)
+    {
+        SelectedCategory = category;
+        ShowCategoryDropdown = false;
+        VisibleCount = PageSize; // Reset pagination on filter change
+    }
+
+    private void ToggleCategoryDropdown() =>
+        ShowCategoryDropdown = !ShowCategoryDropdown;
+
+    private void ClearAllFilters()
+    {
+        SearchQuery = string.Empty;
+        SelectedCategory = null;
+        ShowCategoryDropdown = false;
+        VisibleCount = PageSize;
+    }
+
+    private void GoToRecipe(int id) =>
+        Nav.NavigateTo($"/recipe/{id}");
+}

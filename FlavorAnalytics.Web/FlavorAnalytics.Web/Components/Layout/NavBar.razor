@@ -1,0 +1,39 @@
+﻿@inject NavigationManager Nav
+
+<header class="navbar">
+    <div class="navbar-inner page-container">
+
+        <a href="/" class="navbar-logo">Flavor Analytics</a>
+
+        <nav class="navbar-links">
+            <a href="/" class="@NavLinkClass("")">Dashboard</a>
+            <a href="/library" class="@NavLinkClass("library")">Library</a>
+            <a href="/create" class="@NavLinkClass("create")">Create</a>
+        </nav>
+
+        <div class="navbar-actions">
+            <div class="navbar-search">
+                <svg class="search-icon" viewBox="0 0 20 20" fill="none">
+                    <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M13 13l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                <input type="text" placeholder="Search flavor..." class="navbar-search-input" />
+            </div>
+        </div>
+
+    </div>
+</header>
+
+@code {
+    private string CurrentPath =>
+        new Uri(Nav.Uri).AbsolutePath.TrimStart('/').ToLower();
+
+    private string NavLinkClass(string page)
+    {
+        bool isActive = page == ""
+            ? CurrentPath == ""
+            : CurrentPath.StartsWith(page);
+
+        return isActive ? "navbar-link active" : "navbar-link";
+    }
+}

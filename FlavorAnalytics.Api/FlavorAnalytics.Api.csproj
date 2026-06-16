@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>a9fc35ec-c722-456a-9d74-8faf892e442d</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.5" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FlavorAnalytics.Application\FlavorAnalytics.Application.csproj" />
+    <ProjectReference Include="..\FlavorAnalytics.Infrastructure\FlavorAnalytics.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

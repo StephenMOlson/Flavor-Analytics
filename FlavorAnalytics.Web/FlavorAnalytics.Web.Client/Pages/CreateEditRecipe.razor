@@ -1,0 +1,705 @@
+﻿@page "/create"
+@page "/recipe/{Id:int}/edit"
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject IRecipeService RecipeService
+@inject ICategoryService CategoryService
+@inject IUnitService UnitService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@using FlavorAnalytics.Domain.Entities
+@using FlavorAnalytics.Web.Client.Models
+@using FlavorAnalytics.Web.Client.Services
+
+<PageTitle>@(IsEditMode ? "Edit Recipe" : "Compose Recipe") — Flavor Analytics</PageTitle>
+
+<div class="page-container page-content">
+
+    <!-- Page Header -->
+    <div class="compose-header">
+        <div>
+            <h1 class="compose-title">@(IsEditMode ? "Edit Recipe" : "Compose Recipe")</h1>
+            <p class="compose-subtitle">
+                @(IsEditMode
+                    ? "Update your recipe details below."
+                    : "Translate your culinary intuition into data-driven precision.")
+            </p>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div style="display: flex; flex-direction: column; gap: var(--space-6);">
+            <div class="skeleton" style="height: 120px; border-radius: var(--radius-lg);"></div>
+            <div class="skeleton" style="height: 200px; border-radius: var(--radius-lg);"></div>
+            <div class="skeleton" style="height: 300px; border-radius: var(--radius-lg);"></div>
+        </div>
+    }
+    else
+    {
+        <div class="compose-layout">
+
+            <!-- Recipe Canvas -->
+            <div class="compose-section">
+                <div class="compose-section-label">
+                    <h2 class="compose-section-title">Recipe Canvas</h2>
+                    <p class="compose-section-desc">The foundational elements of your creation.</p>
+                </div>
+                <div class="compose-section-body card">
+
+                    <!-- Image -->
+                    <div class="compose-image-slot" id="image-drop-slot">
+                        @if (ImagePreviewUrl is not null)
+                        {
+                            <img src="@ImagePreviewUrl" class="compose-image-preview" alt="Recipe preview" />
+                            <div class="compose-image-overlay">
+                                <span class="compose-image-change-btn">
+                                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                                        <path d="M2 12l3-3 2 2 4-5 3 4" stroke="currentColor"
+                                              stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                    Replace Image
+                                </span>
+                            </div>
+                        }
+                        else
+                        {
+                            <svg viewBox="0 0 48 48" fill="none" width="28" height="28"
+                                 style="color: var(--color-text-muted)">
+                                <rect x="6" y="10" width="36" height="28" rx="4"
+                                      stroke="currentColor" stroke-width="1.5" />
+                                <circle cx="18" cy="20" r="4" stroke="currentColor" stroke-width="1.5" />
+                                <path d="M6 32l10-8 8 6 6-5 12 9"
+                                      stroke="currentColor" stroke-width="1.5"
+                                      stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                            <span class="compose-image-upload-label">
+                                Drop an image or click to browse
+                            </span>
+                        }
+
+                        <!-- Covers the entire slot — clicking anywhere triggers the file dialog -->
+                        <InputFile id="image-file-input"
+                                   OnChange="OnFileSelected"
+                                   accept="image/*"
+                                   class="compose-image-input-overlay" />
+                    </div>
+
+                    <div class="compose-fields">
+                        <div class="form-group">
+                            <label class="form-label">Recipe Title</label>
+                            <input class="form-input"
+                                   placeholder="e.g. Smoked Guajillo & Cocoa Braised Ribs"
+                                   @bind="Model.Name"
+                                   @bind:event="oninput" />
+                            @if (ShowValidation && string.IsNullOrWhiteSpace(Model.Name))
+                            {
+                                <span class="field-error">Recipe title is required.</span>
+                            }
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-textarea"
+                                      placeholder="Describe the sensory profile and cultural origins..."
+                                      rows="4"
+                                      @bind="Model.Description"
+                                      @bind:event="oninput"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Technical Specs -->
+            <div class="compose-section">
+                <div class="compose-section-label">
+                    <h2 class="compose-section-title">Technical Specs</h2>
+                    <p class="compose-section-desc">Precise timing and yield measurements.</p>
+                </div>
+                <div class="compose-section-body card">
+                    <div class="specs-grid">
+                        <div class="form-group">
+                            <label class="form-label">Prep Time (min)</label>
+                            <input class="form-input" type="number" min="0"
+                                   @bind="Model.PrepTimeMinutes" />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Cook Time (min)</label>
+                            <input class="form-input" type="number" min="0"
+                                   @bind="Model.CookTimeMinutes" />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Servings</label>
+                            <input class="form-input" type="number" min="1"
+                                   @bind="Model.Servings" />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Serving Size</label>
+                            <input class="form-input"
+                                   placeholder="e.g. 250g per person"
+                                   @bind="Model.ServingSize" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Taxonomy -->
+            <div class="compose-section-body card">
+
+                <!-- Selected category tags -->
+                @if (Model.SelectedCategoryIds.Count > 0)
+                {
+                    <div class="taxonomy-grid">
+                        @foreach (var category in AllCategories
+                                        .Where(c => Model.SelectedCategoryIds.Contains(c.Id)))
+                        {
+                            <button class="taxonomy-tag selected"
+                                    @onclick="() => ToggleCategory(category.Id)">
+                                @category.Name
+                                <span class="taxonomy-remove">×</span>
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="compose-section-desc">No categories selected yet.</p>
+                }
+
+                <!-- Category search / add input -->
+                <div class="category-input-wrapper">
+                    <input class="form-input"
+                           id="category-search-input"
+                           placeholder="Search or add a category..."
+                           autocomplete="off"
+                           value="@CategorySearch"
+                           @oninput="OnCategorySearchInput"
+                           @onkeydown="OnCategorySearchKeyDown" />
+
+                    <!-- Suggestions dropdown -->
+                    @if (CategorySuggestions.Count > 0)
+                    {
+                        <div class="category-suggestions">
+                            @foreach (var (suggestion, index) in CategorySuggestions
+                                                .Select((s, i) => (s, i)))
+                            {
+                                <button class="category-suggestion-item
+                                    @(index == SuggestionIndex ? "highlighted" : "")"
+                                        @onclick="() => SelectSuggestion(suggestion)">
+                                    @suggestion.Name
+                                </button>
+                            }
+                            @if (CanAddNew)
+                            {
+                                <button class="category-suggestion-item category-suggestion-new
+                                    @(SuggestionIndex == CategorySuggestions.Count ? "highlighted" : "")"
+                                        @onclick="AddNewCategory">
+                                    <svg viewBox="0 0 16 16" fill="none" width="12" height="12">
+                                        <path d="M8 2v12M2 8h12" stroke="currentColor"
+                                              stroke-width="1.5" stroke-linecap="round" />
+                                    </svg>
+                                    Add "@CategorySearch"
+                                </button>
+                            }
+                        </div>
+                    }
+                    else if (CategorySearch.Length >= 2 && CanAddNew)
+                    {
+                        <div class="category-suggestions">
+                            <button class="category-suggestion-item category-suggestion-new"
+                                    @onclick="AddNewCategory">
+                                <svg viewBox="0 0 16 16" fill="none" width="12" height="12">
+                                    <path d="M8 2v12M2 8h12" stroke="currentColor"
+                                          stroke-width="1.5" stroke-linecap="round" />
+                                </svg>
+                                Add "@CategorySearch"
+                            </button>
+                        </div>
+                    }
+                </div>
+
+            </div>
+
+            <!-- Ingredients Matrix -->
+            <div class="compose-section">
+                <div class="compose-section-label">
+                    <h2 class="compose-section-title">Ingredients Matrix</h2>
+                    <p class="compose-section-desc">Specify every component with precision.</p>
+                </div>
+                <div class="compose-section-body card">
+
+                    @if (Model.Ingredients.Count > 0)
+                    {
+                        <div class="ingredients-grid-header">
+                            <span class="label">Qty</span>
+                            <span class="label">Unit</span>
+                            <span class="label">Ingredient Name</span>
+                            <span class="label">Notes</span>
+                            <span></span>
+                        </div>
+
+                        @foreach (var row in Model.Ingredients)
+                        {
+                            <div class="ingredients-grid-row" @key="row.RowId">
+                                <input class="form-input"
+                                       id="ingredient-qty-@row.RowId"
+                                       type="number"
+                                       min="0"
+                                       step="0.25"
+                                       placeholder="0"
+                                       @bind="row.Quantity" />
+
+                                <select class="form-select" @bind="row.UnitId">
+                                    <option value="">—</option>
+                                    @foreach (var unit in AllUnits)
+                                    {
+                                        <option value="@unit.Id">@unit.Abbreviation</option>
+                                    }
+                                </select>
+
+                                <input class="form-input"
+                                       placeholder="Ingredient name"
+                                       @bind="row.Name"
+                                       @bind:event="oninput" />
+
+                                <input class="form-input"
+                                       placeholder="Notes (optional)"
+                                       @bind="row.Notes"
+                                       @bind:event="oninput" />
+
+                                <button class="row-remove-btn"
+                                        @onclick="() => RemoveIngredient(row)"
+                                        title="Remove">
+                                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                                        <path d="M3 4h10M6 4V3h4v1M5 4l.5 9h5l.5-9"
+                                              stroke="currentColor" stroke-width="1.3"
+                                              stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                </button>
+                            </div>
+                        }
+                    }
+
+                    <button class="compose-add-btn" @onclick="AddIngredient">
+                        <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                            <path d="M8 2v12M2 8h12" stroke="currentColor"
+                                  stroke-width="1.5" stroke-linecap="round" />
+                        </svg>
+                        Add Component
+                    </button>
+                </div>
+            </div>
+
+            <!-- Process Protocol (Instructions) -->
+            <div class="compose-section">
+                <div class="compose-section-label">
+                    <h2 class="compose-section-title">Process Protocol</h2>
+                    <p class="compose-section-desc">Step-by-step instructions for peak flavor extraction.</p>
+                </div>
+                <div class="compose-section-body card">
+
+                    @foreach (var (row, index) in Model.Instructions.Select((r, i) => (r, i)))
+                    {
+                        <div class="instruction-edit-row" @key="row.RowId">
+                            <span class="instruction-edit-number">@(index + 1)</span>
+                            <textarea class="form-textarea instruction-edit-textarea"
+                                      id="instruction-@row.RowId"
+                                      placeholder="Describe this step..."
+                                      rows="2"
+                                      @bind="row.Description"
+                                      @bind:event="oninput"></textarea>
+                            <div class="instruction-edit-actions">
+                                <button class="row-move-btn"
+                                        disabled="@(index == 0)"
+                                        @onclick="() => MoveInstructionUp(index)"
+                                        title="Move up">
+                                    ↑
+                                </button>
+                                <button class="row-move-btn"
+                                        disabled="@(index == Model.Instructions.Count - 1)"
+                                        @onclick="() => MoveInstructionDown(index)"
+                                        title="Move down">
+                                    ↓
+                                </button>
+                                <button class="row-remove-btn"
+                                        @onclick="() => RemoveInstruction(row)"
+                                        title="Remove">
+                                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                                        <path d="M3 4h10M6 4V3h4v1M5 4l.5 9h5l.5-9"
+                                              stroke="currentColor" stroke-width="1.3"
+                                              stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    <button class="compose-add-btn" @onclick="AddInstruction">
+                        <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                            <path d="M8 2v12M2 8h12" stroke="currentColor"
+                                  stroke-width="1.5" stroke-linecap="round" />
+                        </svg>
+                        Add Protocol Step
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sommelier Notes -->
+            <div class="compose-section">
+                <div class="compose-section-label">
+                    <h2 class="compose-section-title">Sommelier Notes</h2>
+                    <p class="compose-section-desc">Internal annotations and pairing suggestions.</p>
+                </div>
+                <div class="compose-section-body card">
+                    <textarea class="form-textarea"
+                              placeholder="Pair with a high-tannin Cabernet. Note: reduce chili count for a more delicate palate..."
+                              rows="5"
+                              @bind="Model.Notes"
+                              @bind:event="oninput"></textarea>
+                </div>
+            </div>
+
+            <!-- Form Actions -->
+            <div class="compose-actions">
+                @if (ErrorMessage is not null)
+                {
+                    <span class="compose-error">@ErrorMessage</span>
+                }
+                <button class="btn btn-ghost" @onclick="Discard" disabled="@IsSaving">
+                    Discard Changes
+                </button>
+                <button class="btn btn-primary compose-save-btn"
+                        @onclick="Save"
+                        disabled="@IsSaving">
+                    @if (IsSaving)
+                    {
+                        <span class="saving-spinner"></span>
+                        <span>Saving...</span>
+                    }
+                    else
+                    {
+                        <span>@(IsEditMode ? "Update Recipe" : "Save Recipe")</span>
+                    }
+                </button>
+            </div>
+
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private RecipeEditModel Model = new();
+    private List<Category> AllCategories = [];
+    private List<Unit> AllUnits = [];
+    private bool IsLoading = true;
+    private bool IsSaving = false;
+    private bool ShowValidation = false;
+    private string? ErrorMessage;
+    private string CategorySearch = string.Empty;
+    private int SuggestionIndex = -1;
+    private bool IsAddingCategory = false;
+    private string? ImagePreviewUrl;
+    private IBrowserFile? PendingImageFile;
+    private bool DragOver = false;
+    private byte[]? PendingImageBytes;
+    private string? PendingImageFileName;
+    private string? PendingImageContentType;
+    private DotNetObjectReference<CreateEditRecipe>? _dotNetRef;
+
+    private bool IsEditMode => Id.HasValue;
+    private bool _dropInitialized = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoriesTask = CategoryService.GetAllAsync();
+        var unitsTask = UnitService.GetAllAsync();
+
+        await Task.WhenAll(categoriesTask, unitsTask);
+
+        AllCategories = await categoriesTask;
+        AllUnits = await unitsTask;
+
+        if (IsEditMode)
+        {
+            var recipe = await RecipeService.GetByIdAsync(Id!.Value);
+            if (recipe is not null)
+            {
+                Model = RecipeEditModel.FromRecipe(recipe);
+                ImagePreviewUrl = recipe.ImageUrl;
+            }
+        }
+        else
+        {
+            // Sensible defaults for a new recipe
+            Model.Servings = 4;
+            Model.PrepTimeMinutes = 15;
+            Model.CookTimeMinutes = 30;
+            await AddIngredient();
+            await AddInstruction();
+        }
+
+        IsLoading = false;
+    }
+
+    private void ToggleCategory(int categoryId)
+    {
+        if (Model.SelectedCategoryIds.Contains(categoryId))
+            Model.SelectedCategoryIds.Remove(categoryId);
+        else
+            Model.SelectedCategoryIds.Add(categoryId);
+    }
+
+    private async Task AddIngredient()
+    {
+        var row = new IngredientEditRow();
+        Model.Ingredients.Add(row);
+        await JS.InvokeVoidAsync("flavorAnalytics.focusElement",
+            $"ingredient-qty-{row.RowId}");
+    }
+
+    private void RemoveIngredient(IngredientEditRow row) =>
+        Model.Ingredients.Remove(row);
+
+    private async Task AddInstruction()
+    {
+        var row = new InstructionEditRow();
+        Model.Instructions.Add(row);
+        await JS.InvokeVoidAsync("flavorAnalytics.focusElement",
+            $"instruction-{row.RowId}");
+    }
+
+    private void RemoveInstruction(InstructionEditRow row) =>
+        Model.Instructions.Remove(row);
+
+    private void MoveInstructionUp(int index)
+    {
+        if (index <= 0) return;
+        (Model.Instructions[index], Model.Instructions[index - 1]) =
+            (Model.Instructions[index - 1], Model.Instructions[index]);
+    }
+
+    private void MoveInstructionDown(int index)
+    {
+        if (index >= Model.Instructions.Count - 1) return;
+        (Model.Instructions[index], Model.Instructions[index + 1]) =
+            (Model.Instructions[index + 1], Model.Instructions[index]);
+    }
+
+    private bool Validate()
+    {
+        ShowValidation = true;
+        return !string.IsNullOrWhiteSpace(Model.Name);
+    }
+
+    private async Task Save()
+    {
+        if (!Validate()) return;
+
+        IsSaving = true;
+        ErrorMessage = null;
+
+        try
+        {
+            var recipe = Model.ToRecipe(AllCategories);
+            int savedId;
+
+            if (IsEditMode)
+            {
+                await RecipeService.UpdateAsync(recipe);
+                savedId = Id!.Value;
+            }
+            else
+            {
+                savedId = await RecipeService.CreateAsync(recipe);
+            }
+
+            // Upload image if one was selected
+            if (PendingImageBytes is not null)
+            {
+                using var stream = new MemoryStream(PendingImageBytes);
+                await RecipeService.UploadImageAsync(
+                    savedId,
+                    stream,
+                    PendingImageFileName ?? "image.jpg",
+                    PendingImageContentType ?? "image/jpeg");
+            }
+
+            Nav.NavigateTo($"/recipe/{savedId}");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Something went wrong: {ex.Message}";
+            IsSaving = false;
+        }
+    }
+
+    private void Discard()
+    {
+        if (IsEditMode)
+            Nav.NavigateTo($"/recipe/{Id}");
+        else
+            Nav.NavigateTo("/library");
+    }
+
+    private List<Category> CategorySuggestions => CategorySearch.Length < 2
+    ? []
+    : AllCategories
+        .Where(c => c.Name.Contains(CategorySearch, StringComparison.OrdinalIgnoreCase)
+                 && !Model.SelectedCategoryIds.Contains(c.Id))
+        .OrderBy(c => c.Name)
+        .Take(6)
+        .ToList();
+
+    private bool CanAddNew =>
+        CategorySearch.Length >= 2 &&
+        !AllCategories.Any(c => c.Name.Equals(CategorySearch, StringComparison.OrdinalIgnoreCase));
+
+    private void OnCategorySearchInput(ChangeEventArgs e)
+    {
+        CategorySearch = e.Value?.ToString() ?? string.Empty;
+        SuggestionIndex = -1;
+    }
+
+    private async Task OnCategorySearchKeyDown(KeyboardEventArgs e)
+    {
+        var totalOptions = CategorySuggestions.Count + (CanAddNew ? 1 : 0);
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                SuggestionIndex = Math.Min(SuggestionIndex + 1, totalOptions - 1);
+                break;
+
+            case "ArrowUp":
+                SuggestionIndex = Math.Max(SuggestionIndex - 1, -1);
+                break;
+
+            case "Enter":
+                if (SuggestionIndex >= 0 && SuggestionIndex < CategorySuggestions.Count)
+                    SelectSuggestion(CategorySuggestions[SuggestionIndex]);
+                else if (SuggestionIndex == CategorySuggestions.Count && CanAddNew)
+                    await AddNewCategory();
+                else if (CategorySuggestions.Count == 1)
+                    SelectSuggestion(CategorySuggestions[0]);
+                else if (CategorySuggestions.Count == 0 && CanAddNew)
+                    await AddNewCategory();
+                break;
+
+            case "Escape":
+                CategorySearch = string.Empty;
+                SuggestionIndex = -1;
+                break;
+        }
+    }
+
+    private void SelectSuggestion(Category category)
+    {
+        if (!Model.SelectedCategoryIds.Contains(category.Id))
+            Model.SelectedCategoryIds.Add(category.Id);
+
+        CategorySearch = string.Empty;
+        SuggestionIndex = -1;
+    }
+
+    private async Task AddNewCategory()
+    {
+        if (IsAddingCategory || !CanAddNew) return;
+
+        IsAddingCategory = true;
+        try
+        {
+            var created = await CategoryService.CreateAsync(CategorySearch.Trim());
+            AllCategories.Add(created);
+            Model.SelectedCategoryIds.Add(created.Id);
+            CategorySearch = string.Empty;
+            SuggestionIndex = -1;
+        }
+        catch
+        {
+            ErrorMessage = "Failed to add category. Please try again.";
+        }
+        finally
+        {
+            IsAddingCategory = false;
+        }
+    }
+
+    // private async Task OnFileSelected(InputFileChangeEventArgs e)
+    // {
+    //     var file = e.File;
+    //     if (file is null) return;
+    //     await LoadImagePreview(file);
+    // }
+
+    private void OnDragOver() => DragOver = true;
+    private void OnDragLeave() => DragOver = false;
+
+    private async Task OnDrop(DragEventArgs e)
+    {
+        DragOver = false;
+        // Note: drag-drop file access requires JS interop for full support
+        // The InputFile component handles the common case via click-to-browse
+    }
+
+    private async Task LoadImagePreview(IBrowserFile file)
+    {
+        const long maxSize = 5 * 1024 * 1024;
+        PendingImageFile = file;
+
+        // Generate a local preview URL without uploading yet
+        var buffer = new byte[file.Size];
+        await using var stream = file.OpenReadStream(maxSize);
+        await stream.ReadExactlyAsync(buffer);
+        var base64 = Convert.ToBase64String(buffer);
+        ImagePreviewUrl = $"data:{file.ContentType};base64,{base64}";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!IsLoading && !_dropInitialized)
+        {
+            _dropInitialized = true;
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("flavorAnalytics.initImageDrop",
+                "image-drop-slot", _dotNetRef);
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        await LoadImageFile(e.File);
+    }
+
+    private async Task LoadImageFile(IBrowserFile file)
+    {
+        const long maxSize = 5 * 1024 * 1024;
+        PendingImageFileName = file.Name;
+        PendingImageContentType = file.ContentType;
+
+        // Read all bytes immediately while the Blazor file reference is still valid
+        await using var stream = file.OpenReadStream(maxSize);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        PendingImageBytes = ms.ToArray();
+
+        // Generate preview from the bytes we just read
+        var base64 = Convert.ToBase64String(PendingImageBytes);
+        ImagePreviewUrl = $"data:{file.ContentType};base64,{base64}";
+    }
+
+    [JSInvokable]
+    public async Task ReceiveDroppedFile(string base64, string fileName, string contentType)
+    {
+        PendingImageBytes = Convert.FromBase64String(base64);
+        PendingImageFileName = fileName;
+        PendingImageContentType = contentType;
+        ImagePreviewUrl = $"data:{contentType};base64,{base64}";
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _dotNetRef?.Dispose();
+    }
+}

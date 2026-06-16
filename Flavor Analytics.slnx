@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".gitignore" />
+    <File Path="database/schema.sql" />
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="FlavorAnalytics.Api/FlavorAnalytics.Api.csproj" />
+  <Project Path="FlavorAnalytics.Application/FlavorAnalytics.Application.csproj" />
+  <Project Path="FlavorAnalytics.Domain/FlavorAnalytics.Domain.csproj" />
+  <Project Path="FlavorAnalytics.Infrastructure/FlavorAnalytics.Infrastructure.csproj" />
+  <Project Path="FlavorAnalytics.Web/FlavorAnalytics.Web.Client/FlavorAnalytics.Web.Client.csproj" Id="ba47bfc1-7431-4f5c-898d-def43d5c2845" />
+  <Project Path="FlavorAnalytics.Web/FlavorAnalytics.Web/FlavorAnalytics.Web.csproj" Id="08abfd09-291d-48e6-8c42-fb6c02769541" />
+</Solution>

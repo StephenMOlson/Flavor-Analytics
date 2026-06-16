@@ -1,0 +1,263 @@
+﻿@page "/"
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject IRecipeService RecipeService
+@inject NavigationManager Nav
+@using FlavorAnalytics.Application.DTOs
+@using FlavorAnalytics.Web.Client.Services
+
+<PageTitle>Dashboard — Flavor Analytics</PageTitle>
+
+<div class="dashboard">
+
+    <!-- Hero -->
+    <section class="dashboard-hero">
+        <div class="hero-image-wrapper">
+            <img src="images/HeroImage.png" alt="Flavor Analytics Kitchen" class="hero-image" />
+            <div class="hero-overlay"></div>
+            <div class="hero-content">
+                <div class="hero-search">
+                    <svg class="search-icon" viewBox="0 0 20 20" fill="none">
+                        <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5" />
+                        <path d="M13 13l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                    <input type="text"
+                           placeholder="Find a saved recipe or ingredient..."
+                           class="hero-search-input"
+                           @bind="searchQuery"
+                           @bind:event="oninput"
+                           @onkeydown="HandleSearchKey" />
+                </div>
+                <a href="/create" class="btn btn-primary hero-cta">
+                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                        <path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                    <span class="btn-label">New Recipe</span>
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <div class="page-container page-content">
+
+        <!-- Stats Row -->
+        <section class="stats-row">
+            <div class="stat-card card">
+                <div class="stat-card-inner">
+                    <div>
+                        <p class="label">Total Recipes</p>
+                        <p class="stat-value stat-value-green">@TotalRecipes.ToString("N0")</p>
+                        <p class="stat-sub">total recipes</p>
+                    </div>
+                    <svg class="stat-icon" viewBox="0 0 40 40" fill="none">
+                        <rect x="6" y="8" width="28" height="26" rx="3" stroke="currentColor" stroke-width="1.5" />
+                        <path d="M12 16h16M12 22h16M12 28h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                </div>
+            </div>
+
+            <div class="stat-card card">
+                <div class="stat-card-inner">
+                    <div>
+                        <p class="label">New This Week</p>
+                        <p class="stat-value stat-value-gold">@NewThisWeek.ToString("N0")</p>
+                        <p class="stat-sub">new recipes</p>
+                    </div>
+                    <svg class="stat-icon" viewBox="0 0 40 40" fill="none">
+                        <path d="M20 6l2.5 8h8.5l-6.8 5 2.5 8L20 22l-6.8 5 2.5-8L9 13h8.5z"
+                              stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                    </svg>
+                </div>
+            </div>
+
+            <div class="stat-card card">
+                <div class="stat-card-inner" style="flex-direction: column; align-items: stretch; gap: var(--space-4);">
+                    <p class="label">Category Focus</p>
+                    @if (TopCategories.Count == 0)
+                    {
+                        <p class="stat-sub">No categories yet</p>
+                    }
+                    else
+                    {
+                        @foreach (var (name, pct, color) in TopCategories)
+                        {
+                            <div class="category-bar">
+                                <div class="category-bar-header">
+                                    <span class="category-bar-name">@name</span>
+                                    <span class="category-bar-pct" style="color: @color">@pct%</span>
+                                </div>
+                                <div class="category-bar-track">
+                                    <div class="category-bar-fill"
+                                         style="width: @pct%; background-color: @color">
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </section>
+
+        <!-- Recently Added -->
+        <section class="recently-added">
+            <div class="section-header">
+                <h2 class="section-title">Recently Added</h2>
+                <a href="/library" class="btn btn-ghost">
+                    View Library
+                    <svg viewBox="0 0 16 16" fill="none" width="14" height="14">
+                        <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </a>
+            </div>
+
+            @if (IsLoading)
+            {
+                <div class="recent-grid">
+                    <div class="skeleton recent-featured" style="height: 380px;"></div>
+                    <div class="skeleton recent-secondary" style="height: 380px;"></div>
+                </div>
+                <div class="recent-grid-small">
+                    @for (int i = 0; i < 3; i++)
+                    {
+                        <div class="skeleton" style="height: 90px; border-radius: var(--radius-lg);"></div>
+                    }
+                </div>
+            }
+            else if (RecentRecipes.Count == 0)
+            {
+                <div class="empty-state">
+                    <p class="empty-state-text">No recipes yet. <a href="/create" class="empty-link">Create your first one.</a></p>
+                </div>
+            }
+            else
+            {
+                <!-- Featured row — first 2 recipes large -->
+                <div class="recent-grid">
+                    @foreach (var recipe in RecentRecipes.Take(2))
+                    {
+                        <div class="recipe-card-featured card" @onclick="() => GoToRecipe(recipe.Id)">
+                            <div class="recipe-card-image-wrapper">
+                                @if (!string.IsNullOrWhiteSpace(recipe.ImageUrl))
+                                {
+                                    <img src="@recipe.ImageUrl" alt="@recipe.Name" class="recipe-card-img" />
+                                }
+                                else
+                                {
+                                    <div class="recipe-card-image-placeholder"></div>
+                                }
+                                <div class="recipe-card-tags">
+                                    @foreach (var cat in recipe.CategoryNames.Take(2))
+                                    {
+                                        <span class="tag tag-gold">@cat</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="recipe-card-body">
+                                <h3 class="recipe-card-title">@recipe.Name</h3>
+                                @if (!string.IsNullOrWhiteSpace(recipe.Description))
+                                {
+                                    <p class="recipe-card-desc">@recipe.Description</p>
+                                }
+                                <div class="recipe-card-meta">
+                                    <div class="meta-item">
+                                        <span class="label">Total Time</span>
+                                        <span class="meta-value">@recipe.TotalTime min</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="label">Servings</span>
+                                        <span class="meta-value">@recipe.Servings</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <!-- Small row — next 3 recipes compact -->
+                @if (RecentRecipes.Count > 2)
+                {
+                    <div class="recent-grid-small">
+                        @foreach (var recipe in RecentRecipes.Skip(2).Take(3))
+                        {
+                            <div class="recipe-card-small card" @onclick="() => GoToRecipe(recipe.Id)">
+                                <div class="recipe-card-small-image"></div>
+                                <div class="recipe-card-small-body">
+                                    <div>
+                                        @foreach (var cat in recipe.CategoryNames.Take(1))
+                                        {
+                                            <span class="tag tag-gold" style="font-size: 9px;">@cat</span>
+                                        }
+                                    </div>
+                                    <p class="recipe-card-small-title">@recipe.Name</p>
+                                    <div class="recipe-card-small-meta">
+                                        <span class="label">@recipe.TotalTime min</span>
+                                        <span class="label" style="color: var(--color-border-strong)">•</span>
+                                        <span class="label">@recipe.Servings servings</span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </section>
+
+    </div>
+</div>
+
+@code {
+    private List<RecipeSummaryDto> _allRecipes = [];
+    private string searchQuery = string.Empty;
+    private bool IsLoading = true;
+
+    private static readonly string[] CategoryColors =
+    [
+        "var(--color-accent-gold)",
+        "var(--color-accent-green)",
+        "var(--color-accent-rose)"
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _allRecipes = await RecipeService.GetSummariesAsync();
+        IsLoading = false;
+    }
+
+    private int TotalRecipes => _allRecipes.Count;
+
+    private int NewThisWeek => _allRecipes
+        .Count(r => r.DateCreated >= DateTimeOffset.UtcNow.AddDays(-7));
+
+    private List<RecipeSummaryDto> RecentRecipes => _allRecipes
+        .OrderByDescending(r => r.DateCreated)
+        .Take(5)
+        .ToList();
+
+    private List<(string Name, int Pct, string Color)> TopCategories
+    {
+        get
+        {
+            if (_allRecipes.Count == 0) return [];
+
+            return _allRecipes
+                .SelectMany(r => r.CategoryNames)
+                .GroupBy(c => c)
+                .OrderByDescending(g => g.Count())
+                .Take(3)
+                .Select((g, i) => (
+                    g.Key,
+                    (int)Math.Round((double)g.Count() / _allRecipes.Count * 100),
+                    CategoryColors[i % CategoryColors.Length]
+                ))
+                .ToList();
+        }
+    }
+
+    private void HandleSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(searchQuery))
+            Nav.NavigateTo($"/library?search={Uri.EscapeDataString(searchQuery)}");
+    }
+
+    private void GoToRecipe(int id) =>
+        Nav.NavigateTo($"/recipe/{id}");
+}
